@@ -157,5 +157,133 @@ class TestPlans(unittest.TestCase):
                                 "mde_rel": "0.1", "daily_traffic": "100"}])
 
 
+def _csv(text, bom=False):
+    import tempfile
+    f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8-sig" if bom else "utf-8")
+    f.write(text)
+    f.close()
+    return f.name
+
+
+class TestQaFixes(unittest.TestCase):
+    def _plans_err(self, text):
+        path = _csv(text)
+        try:
+            return call("size", "--plans", path)
+        finally:
+            os.unlink(path)
+
+    def test_inf_and_nan_rejected(self):
+        for v in ("inf", "-inf", "nan"):
+            code, _, err = call("size", "--baseline", "0.1", "--mde-rel=" + v)
+            self.assertEqual(code, 2, v)
+            self.assertIn("Error:", err)
+
+    def test_tiny_alpha_rejected(self):
+        code, _, err = call("size", "--baseline", "0.1", "--mde-rel", "0.2", "--alpha", "1e-300")
+        self.assertEqual(code, 2)
+        self.assertIn("alpha", err)
+
+    def test_overflow_and_statistics_error_caught(self):
+        for exc in (OverflowError("x"), __import__("statistics").StatisticsError("y")):
+            orig = cli.run
+            cli.run = lambda argv=None, e=exc: (_ for _ in ()).throw(e)
+            try:
+                code, _, err = call("size")
+            finally:
+                cli.run = orig
+            self.assertEqual(code, 2)
+            self.assertIn("too extreme", err)
+            self.assertNotIn("Traceback", err)
+
+    def test_huge_total_is_error(self):
+        code, _, err = call("size", "--baseline", "0.1", "--mde-rel", "0.00001")
+        self.assertEqual(code, 2)
+        self.assertIn("not realistic", err)
+
+    def test_days_over_3650_warns(self):
+        code, out, _ = call("size", "--baseline", "0.1", "--mde-rel", "0.01", "--daily-traffic", "100")
+        self.assertEqual(code, 0)
+        self.assertIn("over 3650", out)
+
+    def test_max_days_over_3650_rejected(self):
+        code, _, err = call("mde", "--baseline", "0.1", "--daily-traffic", "1000", "--max-days", "3651")
+        self.assertEqual(code, 2)
+        self.assertIn("3650", err)
+
+    def test_plans_bom_ok(self):
+        path = _csv("name,metric,baseline,mde_rel,daily_traffic\nA,rate,0.1,0.2,1000\n", bom=True)
+        try:
+            self.assertEqual(report.load_plans(path)[0]["name"], "A")
+        finally:
+            os.unlink(path)
+
+    def test_plans_mean_needs_sd(self):
+        code, _, err = self._plans_err("name,metric,baseline,mde_rel,daily_traffic\n"
+                                       "A,rate,0.1,0.2,1000\nB,mean,5,0.1,1000\n")
+        self.assertEqual(code, 2)
+        self.assertIn("row 3: ", err)
+        self.assertIn("mean plans need an sd column", err)
+
+    def test_plans_empty_sd_value(self):
+        code, _, err = self._plans_err("name,metric,baseline,sd,mde_rel,daily_traffic\n"
+                                       "B,mean,5,,0.1,1000\n")
+        self.assertEqual(code, 2)
+        self.assertIn("row 2: sd is empty", err)
+
+    def test_plans_bad_fields(self):
+        head = "name,metric,baseline,mde_rel,daily_traffic\n"
+        cases = [("A,rate,abc,0.2,1000", "baseline must be a number"),
+                 ("A,rate,0.1,inf,1000", "finite"),
+                 ("A,rate,0.1,0.2,-5", "more than zero"),
+                 (",rate,0.1,0.2,1000", "name is empty"),
+                 ("A,foo,0.1,0.2,1000", "metric must be"),
+                 ("A,rate,0.1,0.2", "too few"),
+                 ("A,rate,0.1,0.2,1000,9", "too many")]
+        for line, msg in cases:
+            code, _, err = self._plans_err(head + line + "\n")
+            self.assertEqual(code, 2, line)
+            self.assertIn(msg, err, line)
+            self.assertIn("row 2", err)
+            self.assertNotIn("Traceback", err)
+
+    def test_markdown_escapes_plan_names(self):
+        path = _csv("name,metric,baseline,mde_rel,daily_traffic\n"
+                    "A|B <script>,rate,0.1,0.2,1000\n")
+        try:
+            code, out, _ = call("size", "--plans", path)
+        finally:
+            os.unlink(path)
+        self.assertEqual(code, 0)
+        self.assertIn("A\\|B &lt;script&gt;", out)
+        self.assertNotIn("<script>", out)
+
+    def test_check_power_caps(self):
+        code, _, err = call("check-power", "--baseline", "0.1", "--mde-rel", "0.2", "--sims", "5001")
+        self.assertEqual(code, 2)
+        self.assertIn("capped at 5000", err)
+        code, _, err = call("check-power", "--baseline", "0.1", "--mde-rel", "0.001", "--sims", "10")
+        self.assertEqual(code, 2)
+        self.assertIn("capped at 5,000,000", err)
+
+    def test_peeking_warnings_and_rounding(self):
+        code, out, _ = call("peeking", "--baseline", "0.1", "--daily-traffic", "41", "--days", "3", "--sims", "20")
+        self.assertEqual(code, 0)
+        self.assertIn("Under 30 visitors per arm", out)
+        self.assertIn("rounded down to 20 per arm", out)
+        code, out, _ = call("peeking", "--baseline", "0.1", "--daily-traffic", "2000", "--days", "3", "--sims", "20")
+        self.assertNotIn("WARNING", out)
+
+    def test_peeking_rejects_inf_and_caps(self):
+        for args in (["--daily-traffic", "inf"], ["--baseline", "nan"], ["--alpha", "0"],
+                     ["--days", "366"], ["--sims", "5001"]):
+            opts = {"--baseline": "0.1", "--daily-traffic": "1000", "--days": "7", "--sims": "10"}
+            opts[args[0]] = args[1]
+            base = [x for kv in opts.items() for x in kv]
+            code, _, err = call("peeking", *base)
+            self.assertEqual(code, 2, args)
+            self.assertIn("Error:", err)
+
+
 if __name__ == "__main__":
     unittest.main()

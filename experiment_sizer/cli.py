@@ -1,6 +1,7 @@
 """Command line interface: size, mde, peeking, check-power."""
 import argparse
 import json
+import statistics
 import sys
 from typing import List, Optional
 
@@ -43,14 +44,14 @@ def build_parser():
     _common(c)
     _effect_args(c)
     c.add_argument("--daily-traffic", type=float)
-    c.add_argument("--sims", type=int, default=300)
+    c.add_argument("--sims", type=int, default=300, help="simulated tests (max 5000)")
     c.add_argument("--seed", type=int, default=1)
     k = sub.add_parser("peeking", help="how much early peeking inflates false wins")
     k.add_argument("--baseline", type=float, required=True)
     k.add_argument("--daily-traffic", type=float, required=True)
     k.add_argument("--days", type=int, default=14)
     k.add_argument("--alpha", type=float, default=0.05)
-    k.add_argument("--sims", type=int, default=500)
+    k.add_argument("--sims", type=int, default=500, help="simulated tests (max 5000)")
     k.add_argument("--seed", type=int, default=1)
     k.add_argument("--json", action="store_true")
     return ap
@@ -123,4 +124,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     except InputError as e:
         print("Error: %s" % e, file=sys.stderr)
+        return 2
+    except (OverflowError, statistics.StatisticsError):
+        print("Error: these numbers are too extreme to calculate. Check for very large or "
+              "very small values (alpha, MDE, traffic).", file=sys.stderr)
         return 2

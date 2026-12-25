@@ -46,11 +46,15 @@ All numbers below come from `python3 scripts/measure.py` (full output in `docs/m
 - Means assume a known standard deviation and roughly normal averages.
 - Peeking simulations assume independent visitors and one look per day.
 - Simulations draw counts from a normal approximation when both expected counts are at least 30 (exact coin flips otherwise).
+- Input limits: a total sample over 1,000,000,000 is rejected as not realistic; plans longer than 3,650 days get a warning and `--max-days` above 3,650 is rejected; alpha must be at least 1e-12.
+- Simulation caps: `--sims` is capped at 5,000; `check-power` is capped at 5,000,000 visitors in total (and rare-event runs that would take too long are refused); `peeking --days` is capped at 365.
+- Peeking splits daily traffic evenly between two arms and rounds down for odd numbers (for example 41 a day becomes 20 per arm); it warns when per-arm traffic is under 30 a day.
+- Plans CSV: UTF-8 (BOM allowed); each row needs the same number of cells as the header; errors name the row, for example "row 3: mean plans need an sd column".
 - It plans tests. It does not analyse finished ones, and it does not cover sequential-testing methods beyond Bonferroni.
 
 ## Tests
 
-100 automated tests. Run with either interpreter:
+114 automated tests. Run with either interpreter:
 
 ```
 python3 -m unittest discover -s tests

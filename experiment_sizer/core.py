@@ -9,6 +9,10 @@ from typing import Dict, List, Optional
 
 _N = NormalDist()
 
+MAX_TOTAL_SAMPLE = 1e9   # above this the test is not realistic
+MAX_DAYS = 3650          # ten years; beyond this nothing is plannable
+MIN_ALPHA = 1e-12
+
 
 class InputError(ValueError):
     """Raised with a plain-English message when an input is not usable."""
@@ -19,16 +23,22 @@ def zq(p: float) -> float:
 
 
 def _num(value, name):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise InputError("%s must be a number." % name)
-    return float(value)
+    try:
+        value = float(value)
+    except OverflowError:
+        raise InputError("%s must be a finite number." % name)
+    if not math.isfinite(value):
+        raise InputError("%s must be a finite number (not NaN or infinity)." % name)
+    return value
 
 
 def validate_common(alpha: float, power: float, variants: int, control_share: Optional[float]):
     alpha = _num(alpha, "alpha")
     power = _num(power, "power")
-    if not 0 < alpha < 1:
-        raise InputError("alpha must be between 0 and 1 (usually 0.05).")
+    if not MIN_ALPHA <= alpha < 1:
+        raise InputError("alpha must be between 1e-12 and 1 (usually 0.05).")
     if not 0 < power < 1:
         raise InputError("power must be between 0 and 1 (usually 0.8).")
     if not isinstance(variants, int) or isinstance(variants, bool) or variants < 2:
@@ -82,6 +92,19 @@ def _check_daily(daily_traffic):
     return daily_traffic
 
 
+def _whole(x: float) -> int:
+    if not math.isfinite(x) or x > MAX_TOTAL_SAMPLE * 10:
+        raise InputError("This needs far more than %s visitors: this test is not realistic. "
+                         "Pick a bigger MDE." % "{:,.0f}".format(MAX_TOTAL_SAMPLE))
+    return int(math.ceil(x - 1e-9))
+
+
+def _check_total(n_total: int):
+    if n_total > MAX_TOTAL_SAMPLE:
+        raise InputError("This needs %s visitors in total: this test is not realistic. "
+                         "Pick a bigger MDE." % "{:,}".format(n_total))
+
+
 def n_control_rate(p1: float, p2: float, alpha: float, power: float, k: float = 1.0) -> int:
     """Control-arm sample size for two proportions. k = treatment size / control size."""
     delta = abs(p2 - p1)
@@ -90,13 +113,13 @@ def n_control_rate(p1: float, p2: float, alpha: float, power: float, k: float = 
     pbar = (p1 + k * p2) / (1 + k)
     t1 = za * math.sqrt((1 + 1.0 / k) * pbar * (1 - pbar))
     t2 = zb * math.sqrt(p1 * (1 - p1) + p2 * (1 - p2) / k)
-    return int(math.ceil((t1 + t2) ** 2 / delta ** 2 - 1e-9))
+    return _whole((t1 + t2) ** 2 / delta ** 2)
 
 
 def n_control_mean(sd: float, delta: float, alpha: float, power: float, k: float = 1.0) -> int:
     za = zq(1 - alpha / 2)
     zb = zq(power)
-    return int(math.ceil((1 + 1.0 / k) * (za + zb) ** 2 * sd ** 2 / delta ** 2 - 1e-9))
+    return _whole((1 + 1.0 / k) * (za + zb) ** 2 * sd ** 2 / delta ** 2)
 
 
 def make_warnings(days_raw, days, mde_rel, baseline, kind, round_weeks) -> List[str]:
@@ -105,6 +128,9 @@ def make_warnings(days_raw, days, mde_rel, baseline, kind, round_weeks) -> List[
         if round_weeks and days != days_raw:
             out.append("Rounded from %d to %d days so every day of the week is covered equally. "
                        "Weekday and weekend visitors often behave differently." % (days_raw, days))
+        if days > MAX_DAYS:
+            out.append("This test would run %d days (over %d, about 10 years). Treat the plan "
+                       "as unrealistic." % (days, MAX_DAYS))
         if days > 56:
             out.append("This test needs %d days (more than 8 weeks). Seasons, campaigns and "
                        "cookie loss will blur the result. Consider a bigger MDE or more traffic." % days)
@@ -160,6 +186,7 @@ def size_rate(baseline, mde_rel=None, mde_abs=None, alpha=0.05, power=0.8, varia
     k = t / c
     n_c = n_control_rate(baseline, target, a_adj, power, k)
     n_t = int(math.ceil(n_c * k - 1e-9))
+    _check_total(n_c + (variants - 1) * n_t)
     res = {
         "type": "rate", "baseline": baseline, "target": target, "mde_abs": delta,
         "mde_rel": delta / baseline, "alpha": alpha, "alpha_adjusted": a_adj, "power": power,
@@ -188,6 +215,7 @@ def size_mean(baseline, sd, mde_rel=None, mde_abs=None, alpha=0.05, power=0.8, v
     k = t / c
     n_c = n_control_mean(sd, delta, a_adj, power, k)
     n_t = int(math.ceil(n_c * k - 1e-9))
+    _check_total(n_c + (variants - 1) * n_t)
     rel = delta / baseline if baseline > 0 else None
     res = {
         "type": "mean", "baseline": baseline, "sd": sd, "target": baseline + delta, "mde_abs": delta,
@@ -211,6 +239,8 @@ def mde(kind, baseline, daily_traffic, max_days, sd=None, alpha=0.05, power=0.8,
     max_days = _num(max_days, "max days")
     if max_days < 1:
         raise InputError("Max days must be at least 1.")
+    if max_days > MAX_DAYS:
+        raise InputError("Max days must be %d or less (about 10 years)." % MAX_DAYS)
     days_used = int(max_days)
     if round_weeks and days_used >= 7:
         days_used = days_used // 7 * 7
