@@ -1,0 +1,24 @@
+# experiment-sizer measurement run (SYNTHETIC simulated tests)
+
+## Achieved power at the computed sample size (target 80%, 2000 simulated tests each)
+
+| Scenario | Per arm | Achieved power | 95% range |
+|---|---|---|---|
+| Email open rate 22%, +5% relative | 22,657 | 82.0% | 80.2%-83.6% |
+| Landing page 3.1%, +15% relative | 23,387 | 80.2% | 78.4%-81.9% |
+| Ad CTR 1.2%, +20% relative | 35,498 | 79.3% | 77.5%-81.1% |
+| Revenue per visitor 4.20 (sd 18), +10% relative | 28,833 | 80.2% | 78.4%-81.9% |
+
+POWER_RANGE: 79.3%-82.0% measured power vs 80% target across 4 scenarios (2000 simulated tests each)
+
+## False wins in no-effect (A/A) tests: baseline 10%, 2,000 visitors a day, alpha 5%, 2000 tests each
+
+PEEK_14: fixed 5.0% -> daily peeking 23.2% -> Bonferroni 2.5%
+PEEK_28: fixed 5.1% -> daily peeking 26.0% -> Bonferroni 0.9%
+
+| Test length | One look at the end | Check daily, stop at first win | Daily with Bonferroni |
+|---|---|---|---|
+| 14 days | 5.0% (4.1-6.0) | 23.2% (21.4-25.0) | 2.5% (1.9-3.2) |
+| 28 days | 5.1% (4.3-6.2) | 26.0% (24.1-28.0) | 0.9% (0.6-1.5) |
+
+Runtime: 0.1 seconds

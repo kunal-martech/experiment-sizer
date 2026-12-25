@@ -1,0 +1,10 @@
+# SYNTHETIC sample data: fictional test plans for fictional brands. Not real client numbers.
+name,metric,baseline,sd,mde_rel,daily_traffic
+Brightloom Coffee Co. - email subject line (open rate),rate,0.22,,0.05,12000
+Brightloom Coffee Co. - landing page (conversion),rate,0.031,,0.15,1800
+Northpeak Outdoor - ad creative (CTR),rate,0.012,,0.20,40000
+Northpeak Outdoor - checkout button (conversion),rate,0.004,,0.25,2000
+Fernway Skincare - revenue per visitor (mean),mean,4.20,18,0.10,2500
+Fernway Skincare - product page add-to-cart,rate,0.085,,0.08,3000
+Brightloom Coffee Co. - push notification (tap rate),rate,0.04,,0.60,900
+Northpeak Outdoor - average order value (mean),mean,62,40,0.05,700
